@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-widget-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>teacher_personal_workbench</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: auto; overflow: visible; }
+body {
+    font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+    line-height: 1.5;
+}
+/* 确保 script 标签在流式阶段不被渲染为可见文本 */
+script { display: none !important; }
+/* SVG 箭头标记：.arr 的 marker-end 指向 #arrowhead，填色与线的次要文字色一致 */
+svg defs marker#arrowhead { fill: var(--color-text-secondary) !important; }
+
+/* 辅助功能类：class 名本身没有隐藏效果，iframe 也不会继承宿主样式。 */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* 文本类 */
+.t { font-family: var(--font-sans, system-ui, -apple-system, sans-serif); font-size: 14px; fill: var(--color-text-primary, currentColor); }
+.ts { font-family: var(--font-sans, system-ui, -apple-system, sans-serif); font-size: 12px; fill: var(--color-text-secondary, currentColor); }
+.th { font-family: var(--font-sans, system-ui, -apple-system, sans-serif); font-size: 14px; font-weight: 500; fill: var(--color-text-primary, currentColor); }
+
+/* 容器类 */
+.box { fill: var(--color-background-secondary); stroke: var(--color-border-tertiary); stroke-width: 1; rx: 6; }
+.node { cursor: pointer; }
+.node:hover .box { fill: var(--color-background-tertiary) !important; }
+
+/* 线条类 */
+.arr { stroke: var(--color-text-secondary) !important; stroke-width: 1.5; fill: none !important; marker-end: url(#arrowhead); }
+.leader { stroke: var(--color-border-tertiary) !important; stroke-width: 0.5; stroke-dasharray: 4 2; fill: none !important; }
+
+/*
+ * 色板类只挂身份，色值统一由 --viz-series-* 派生，不再有第二份九色 hex。
+ * 底色用同色 14% 透明叠在宿主背景上：浅色底下自动淡、深色底下自动深，
+ * 所以原先 .dark 与 prefers-color-scheme 两套覆盖都可以删掉。
+ * 边框取系列色本身，文字与次级文字用系列色掺页面前景色。
+ */
+.c-purple { --node-accent: var(--viz-series-4); }
+.c-teal   { --node-accent: var(--viz-series-2); }
+.c-coral  { --node-accent: var(--viz-series-3); }
+.c-pink   { --node-accent: var(--viz-series-5); }
+.c-gray   { --node-accent: var(--viz-series-9); }
+.c-blue   { --node-accent: var(--viz-series-1); }
+.c-green  { --node-accent: var(--viz-series-7); }
+.c-amber  { --node-accent: var(--viz-series-6); }
+.c-red    { --node-accent: var(--viz-series-8); }
+
+.c-purple, .c-teal, .c-coral,
+.c-pink, .c-gray, .c-blue,
+.c-green, .c-amber, .c-red {
+    --node-bg: color-mix(in srgb, var(--node-accent) 14%, transparent);
+    --node-border: var(--node-accent);
+    --node-text: color-mix(in srgb, var(--node-accent) 24%, var(--foreground));
+    --node-text-sub: color-mix(in srgb, var(--node-accent) 56%, var(--foreground));
+}
+
+/*
+ * 预置色板属于宿主契约。#root 提升优先级，避免模型为了“补齐未定义 class”而在
+ * SVG <defs><style> 中重复声明浅色 fill，导致同一份图在暗黑模式下仍显示浅色节点。
+ */
+#root .c-purple .box, #root .c-teal .box, #root .c-coral .box,
+#root .c-pink .box, #root .c-gray .box, #root .c-blue .box,
+#root .c-green .box, #root .c-amber .box, #root .c-red .box {
+    fill: var(--node-bg) !important; stroke: var(--node-border) !important;
+}
+#root .c-purple .t, #root .c-teal .t, #root .c-coral .t,
+#root .c-pink .t, #root .c-gray .t, #root .c-blue .t,
+#root .c-green .t, #root .c-amber .t, #root .c-red .t,
+#root .c-purple .th, #root .c-teal .th, #root .c-coral .th,
+#root .c-pink .th, #root .c-gray .th, #root .c-blue .th,
+#root .c-green .th, #root .c-amber .th, #root .c-red .th {
+    fill: var(--node-text) !important;
+}
+#root .c-purple .ts, #root .c-teal .ts, #root .c-coral .ts,
+#root .c-pink .ts, #root .c-gray .ts, #root .c-blue .ts,
+#root .c-green .ts, #root .c-amber .ts, #root .c-red .ts {
+    fill: var(--node-text-sub) !important;
+}
+
+/* 模型只给色板 class、未给语义 class 时的原生 SVG 兜底。 */
+#root .c-purple rect, #root .c-teal rect, #root .c-coral rect,
+#root .c-pink rect, #root .c-gray rect, #root .c-blue rect,
+#root .c-green rect, #root .c-amber rect, #root .c-red rect,
+#root .c-purple circle, #root .c-teal circle, #root .c-coral circle,
+#root .c-pink circle, #root .c-gray circle, #root .c-blue circle,
+#root .c-green circle, #root .c-amber circle, #root .c-red circle,
+#root .c-purple ellipse, #root .c-teal ellipse, #root .c-coral ellipse,
+#root .c-pink ellipse, #root .c-gray ellipse, #root .c-blue ellipse,
+#root .c-green ellipse, #root .c-amber ellipse, #root .c-red ellipse {
+    fill: var(--node-bg) !important; stroke: var(--node-border) !important;
+}
+#root .c-purple text, #root .c-teal text, #root .c-coral text,
+#root .c-pink text, #root .c-gray text, #root .c-blue text,
+#root .c-green text, #root .c-amber text, #root .c-red text {
+    fill: var(--node-text) !important;
+}
+
+/*
+ * 模型可能完全省略语义 class，直接把旧暗色色板写进 SVG presentation attributes。
+ * 本段只做「归位」：左侧是模型当年写死的旧值，右侧把它们认成灰色（9 号）与青绿色
+ * （2 号）两个身份，再用和 .c-* 完全相同的公式从 --viz-series-* 派生出来。
+ * 因此本层不持有任何色值、也不带主题分支——深浅一律由 color-scheme 在渲染时决定，
+ * 同一份图在两种主题下各自成立。
+ */
+#root rect[fill="#444441" i],
+#root circle[fill="#444441" i],
+#root ellipse[fill="#444441" i] {
+    fill: color-mix(in srgb, var(--viz-series-9) 14%, transparent) !important;
+}
+#root rect[stroke="#D3D1C7" i],
+#root circle[stroke="#D3D1C7" i],
+#root ellipse[stroke="#D3D1C7" i] {
+    stroke: var(--viz-series-9) !important;
+}
+#root text[fill="#F1EFE8" i] {
+    fill: color-mix(in srgb, var(--viz-series-9) 24%, var(--foreground)) !important;
+}
+#root text[fill="#B4B2A9" i] {
+    fill: color-mix(in srgb, var(--viz-series-9) 56%, var(--foreground)) !important;
+}
+#root rect[fill="#085041" i],
+#root circle[fill="#085041" i],
+#root ellipse[fill="#085041" i] {
+    fill: color-mix(in srgb, var(--viz-series-2) 14%, transparent) !important;
+}
+#root rect[stroke="#9FE1CB" i],
+#root circle[stroke="#9FE1CB" i],
+#root ellipse[stroke="#9FE1CB" i] {
+    stroke: var(--viz-series-2) !important;
+}
+#root text[fill="#E1F5EE" i] {
+    fill: color-mix(in srgb, var(--viz-series-2) 24%, var(--foreground)) !important;
+}
+#root text[fill="#9FE1CB" i] {
+    fill: color-mix(in srgb, var(--viz-series-2) 56%, var(--foreground)) !important;
+}
+
+
+:root {
+    /* 字体 */
+    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-serif: Georgia, 'Times New Roman', serif;
+    --font-mono: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, monospace;
+
+    /* 圆角 */
+    --border-radius-sm: 4px;
+    --border-radius-md: 8px;
+    --border-radius-lg: 12px;
+    --border-radius-xl: 16px;
+}
+
+
+:root:not([data-widget-theme]) { color-scheme: light dark; }
+:root {
+  --background: var(--color-background-primary);
+  --foreground: var(--color-text-primary);
+  --card: var(--background); --card-foreground: var(--foreground);
+  --secondary: var(--color-background-secondary); --secondary-foreground: var(--foreground);
+  --muted: var(--color-background-secondary); --muted-foreground: var(--color-text-secondary);
+  --border: var(--color-border-tertiary);
+  --viz-series-1: light-dark(#378add, #85b7eb);
+  --viz-series-2: light-dark(#1d9e75, #5dcaa5);
+  --viz-series-3: light-dark(#d85a30, #f0997b);
+  --viz-series-4: light-dark(#7f77dd, #afa9ec);
+  --viz-series-5: light-dark(#d4537e, #ed93b1);
+  --viz-series-6: light-dark(#ba7517, #ef9f27);
+  --viz-series-7: light-dark(#639922, #97c459);
+  --viz-series-8: light-dark(#e24b4a, #f09595);
+  --viz-series-9: light-dark(#888780, #b4b2a9);
+  --status-info: var(--viz-series-1);
+  --status-success: var(--viz-series-7);
+  --status-warning: var(--viz-series-6);
+  --status-danger: var(--viz-series-8);
+  --status-info-surface: color-mix(in srgb, var(--status-info) 12%, var(--background));
+  --status-success-surface: color-mix(in srgb, var(--status-success) 12%, var(--background));
+  --status-warning-surface: color-mix(in srgb, var(--status-warning) 12%, var(--background));
+  --status-danger-surface: color-mix(in srgb, var(--status-danger) 12%, var(--background));
+}
+
+#root {
+    width: 100%;
+    /* 融入对话流：不再在 iframe 内部出现独立纵向滚动条。 */
+    overflow: visible;
+    overflow-x: hidden;
+    /* widget_code 自管边距（prompt 已约束"无顶部 padding"），宿主不再塞 12px */
+    padding: 0;
+    /* root 保持透明，未被 widget 内容覆盖的区域透出宿主背景。 */
+    background-color: transparent;
+}
+/* 根 SVG 按原 viewBox 比例适配容器，不改坐标，避免非 680 宽度被裁切。 */
+#root > svg:only-child {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+html[data-widget-theme] {
+  color-scheme: light;
+  --cr-md-root: 16px;
+  --cr-font-family: "PingFang SC", -apple-system, "Helvetica Neue", Arial, "Microsoft Yahei", sans-serif;
+  --cr-font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  --cr-internal-font-family: "PingFang SC", -apple-system, "Helvetica Neue", Arial, "Microsoft Yahei", sans-serif;
+  --cr-internal-font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  --cr-internal-motion-duration-fast: .15s;
+  --cr-internal-motion-easing-decelerate: cubic-bezier(0, 0, .2, 1);
+  --cr-internal-motion-easing-accelerate: cubic-bezier(.4, 0, 1, 1);
+  --cr-internal-motion-scale-collapsed: .88;
+  --cr-internal-radius-2xl: 16px;
+  --cr-internal-scrollbar-size: 4px;
+  --cr-internal-text-primary: rgba(255, 255, 255, .92);
+  --cr-internal-text-secondary: rgba(255, 255, 255, .65);
+  --cr-internal-text-tertiary: rgba(255, 255, 255, .45);
+  --cr-internal-text-disabled: rgba(255, 255, 255, .25);
+  --cr-internal-text-surplus: #818594;
+  --cr-internal-text-link: #46a8f0;
+  --cr-internal-text-link-hover: #7ec5f0;
+  --cr-internal-text-success: #088f50;
+  --cr-internal-text-error: #b42c3f;
+  --cr-internal-text-warning: #ffae6e;
+  --cr-internal-text-credits-highlight: #ff8420;
+  --cr-internal-text-error-default: #a31717;
+  --cr-internal-bg-canvas: #141414;
+  --cr-internal-bg-primary: #1a1b1e;
+  --cr-internal-message-list-bottom-mask-bg: #141414;
+  --cr-internal-bg-primary-default: #2a2c31;
+  --cr-internal-bg-secondary: #141518;
+  --cr-internal-bg-tertiary: #242424;
+  --cr-internal-bg-neutral-inset: #34373d;
+  --cr-internal-bg-brand-inset: #34373d;
+  --cr-internal-bg-elevated: #242629;
+  --cr-internal-bg-code: #141518;
+  --cr-internal-bg-code-header: #141518;
+  --cr-internal-bg-hover: rgba(255, 255, 255, .06);
+  --cr-internal-bg-emphasis-subtle: rgba(255, 255, 255, .1);
+  --cr-internal-bg-warning-subtle: rgba(255, 174, 110, .12);
+  --cr-internal-bg-contrast: #1a1a1a;
+  --cr-internal-border-default: #2a2c31;
+  --cr-internal-border-strong: #34373d;
+  --cr-internal-border-primary: #262626;
+  --cr-internal-border-faint: rgba(255, 255, 255, .1);
+  --cr-internal-icon-primary: rgba(255, 255, 255, .92);
+  --cr-internal-control-selected-bg: #ffffff;
+  --cr-internal-control-selected-fg: #000000;
+  --cr-internal-icon-disabled: rgba(255, 255, 255, .2);
+  --cr-internal-status-success: #91e8b8;
+  --cr-internal-status-error: #f78d8e;
+  --cr-internal-status-warning: #ffae6e;
+  --cr-internal-status-info: #5fe3c5;
+  --cr-internal-error-color: #d55657;
+  --cr-internal-user-bubble-bg: rgba(255, 255, 255, .1);
+  --cr-internal-im-outgoing-bubble-bg: rgba(255, 255, 255, .1);
+  --cr-internal-scrollbar-thumb: rgba(255, 255, 255, .1);
+  --cr-internal-scrollbar-thumb-hover: rgba(255, 255, 255, .2);
+  --cr-internal-brand-primary: #3dd9b6;
+  --cr-internal-im-pill-button-text: #7cf0d8;
+  --cr-internal-send-button-fill: rgba(255, 255, 255, .92);
+  --cr-internal-send-button-fill-stop: rgba(255, 255, 255, .92);
+  --cr-internal-send-button-fill-disabled: rgba(255, 255, 255, .2);
+  --cr-internal-input-shell-border-from: #3a3c42;
+  --cr-internal-input-shell-border-to: #2e3036;
+  --cr-internal-text-placeholder-from: rgba(255, 255, 255, .2);
+  --cr-internal-text-placeholder-to: rgba(255, 255, 255, .4);
+  --cr-internal-bg-input-inset: #2a2c31;
+  --cr-internal-border-elevated: #34373d;
+  --cr-internal-toggle-off-bg: rgba(255, 255, 255, .12);
+  --cr-internal-badge-bg: rgba(255, 255, 255, .08);
+  --cr-internal-badge-text: rgba(255, 255, 255, .5);
+  --cr-internal-popover-bg: #242629;
+  --cr-internal-popover-border: #34373d;
+  --cr-internal-popover-divider: rgba(255, 255, 255, .06);
+  --cr-internal-shadow-popover: 0 6px 24px 0 rgba(0, 0, 0, .24), 0 4px 6px 0 rgba(0, 0, 0, .24);
+  --cr-internal-shadow-flyout: 0 6px 24px -4px rgba(0, 0, 0, .24), 0 4px 6px -2px rgba(0, 0, 0, .24);
+  --cr-internal-tooltip-bg: rgba(255, 255, 255, .75);
+  --cr-internal-tooltip-text-color: #000000;
+  --cr-internal-item-hover-bg: rgba(255, 255, 255, .08);
+  --cr-internal-item-self-hover-bg: #141414;
+  --cr-internal-item-selected-bg: rgba(255, 255, 255, .05);
+  --cr-internal-badge-enterprise-fg: #d8a85c;
+  --cr-internal-avatar-fallback-bg: #3a3a3a;
+  --cr-internal-avatar-fallback-fg: rgba(255, 255, 255, .45);
+  --cr-internal-avatar-fallback-bg-1: #4f5667;
+  --cr-internal-avatar-fallback-bg-2: #5b526d;
+  --cr-internal-avatar-fallback-bg-3: #6a4f65;
+  --cr-internal-avatar-fallback-bg-4: #6b5b48;
+  --cr-internal-avatar-fallback-bg-5: #4f665c;
+  --cr-internal-avatar-fallback-bg-6: #4b5f73;
+  --cr-internal-avatar-fallback-bg-7: #674f52;
+  --cr-internal-avatar-fallback-bg-8: #4f6667;
+  --cr-internal-chip-hover-bg: rgba(255, 255, 255, .08);
+  --cr-internal-permission-danger: #f78d8e;
+  --cr-internal-accent: #4da3e0;
+  --cr-internal-accent-secondary: #a78bfa;
+  --cr-internal-accent-gold: #d8a85c;
+  --cr-internal-focus-border: #4da3e0;
+  --cr-internal-symbol-color: #75beff;
+  --cr-internal-symbol-background: rgba(81, 154, 186, .15);
+  --cr-internal-symbol-hover-background: rgba(112, 174, 255, .25);
+  --cr-internal-bg-code-inline: rgba(255, 255, 255, .1);
+  --cr-internal-tag-bg: rgba(128, 128, 128, .2);
+  --cr-internal-tag-selected-bg: rgba(100, 150, 255, .3);
+  --cr-internal-tag-selected-text: #ffffff;
+  --cr-internal-tag-skill-bg: rgba(255, 255, 255, .08);
+  --cr-internal-tag-skill-bg-hover: rgba(255, 255, 255, .14);
+  --cr-internal-tag-skill-bg-active: rgba(255, 255, 255, .14);
+  --cr-internal-tag-message-quote-bg: rgba(255, 255, 255, .1);
+  --cr-internal-tag-message-quote-bg-hover: rgba(255, 255, 255, .15);
+  --cr-internal-tag-message-quote-bg-active: rgba(255, 255, 255, .15);
+  --cr-internal-tag-error-bg: rgba(255, 100, 100, .2);
+  --cr-internal-tag-error-fg: #f14c4c;
+  --cr-internal-bg-input-slot-gradient: linear-gradient(180deg, #2a2c31 0%, #242629 100%);
+  --cr-internal-notification-warning-bg: rgba(255, 174, 110, .12);
+  --cr-internal-notification-warning-border: rgba(255, 174, 110, .45);
+  --cr-internal-notification-error-bg: rgba(247, 141, 142, .12);
+  --cr-internal-notification-error-border: rgba(247, 141, 142, .45);
+  --cr-internal-notification-info-bg: rgba(95, 227, 197, .12);
+  --cr-internal-notification-info-border: rgba(95, 227, 197, .45);
+  --cr-internal-notification-success-bg: rgba(145, 232, 184, .12);
+  --cr-internal-notification-success-border: rgba(145, 232, 184, .45);
+  --cr-internal-scene-tag-bg: #1a4a3a;
+  --cr-internal-scene-tag-fg: #d4f5e9;
+  --cr-internal-scene-tag-bg-hover: #1f5e49;
+  --cr-internal-scene-tag-bg-active: #255e49;
+  --cr-internal-overlay-scrim: rgba(0, 0, 0, .55);
+  --cr-internal-color-on-accent: #ffffff;
+  --cr-internal-danger-bg: #f78d8e;
+  --cr-internal-danger-bg-hover: #ef6a6b;
+  --cr-internal-danger-bg-disabled: rgba(247, 141, 142, .35);
+  --cr-internal-danger-action-bg: #e85c5c;
+  --cr-internal-danger-action-bg-hover: #ec7474;
+  --cr-internal-drop-zone-overlay-bg: rgba(0, 0, 0, .55);
+  --cr-internal-drop-zone-panel-bg: #242629;
+  --cr-internal-drop-zone-panel-fg: rgba(255, 255, 255, .92);
+  --cr-internal-drop-zone-kbd-bg: rgba(255, 255, 255, .08);
+  --cr-internal-drop-zone-kbd-border: rgba(255, 255, 255, .16);
+  --cr-internal-shadow-floating-control: 0 0 24px 0 rgba(0, 0, 0, .32);
+  --cr-internal-shadow-panel-light: 0 4px 16px 0 rgba(0, 0, 0, .28), 0 1px 4px 0 rgba(0, 0, 0, .16);
+  --cr-internal-shadow-dialog: 0 8px 32px rgba(0, 0, 0, .5);
+  --cr-internal-shadow-modal: 0 8px 48px 0 rgba(0, 0, 0, .4), 0 6px 12px 0 rgba(0, 0, 0, .3);
+  --cr-internal-shadow-switch-thumb: 0 1px 2px rgba(0, 0, 0, .3);
+  --cr-internal-shadow-input-container: 0 16px 32px -8px rgba(0, 0, 0, .28), 0 2px 4px -4px rgba(0, 0, 0, .4);
+  --cr-internal-shadow-input-container-focused: 0 16px 32px -8px rgba(0, 0, 0, .4), 0 2px 4px -4px rgba(0, 0, 0, .5);
+  --cr-internal-bg-active: rgba(255, 255, 255, .1);
+  --cr-motion-duration-fast: .15s;
+  --cr-motion-easing-decelerate: cubic-bezier(0, 0, .2, 1);
+  --cr-motion-easing-accelerate: cubic-bezier(.4, 0, 1, 1);
+  --cr-motion-scale-collapsed: .88;
+  --cr-radius-2xl: 16px;
+  --cr-text-primary: rgba(255, 255, 255, .92);
+  --cr-text-secondary: rgba(255, 255, 255, .65);
+  --cr-text-tertiary: rgba(255, 255, 255, .45);
+  --cr-text-disabled: rgba(255, 255, 255, .25);
+  --cr-text-link: #46a8f0;
+  --cr-text-link-hover: #7ec5f0;
+  --cr-text-success: #088f50;
+  --cr-text-error: #b42c3f;
+  --cr-text-warning: #ffae6e;
+  --cr-text-credits-highlight: #ff8420;
+  --cr-text-error-default: #a31717;
+  --cr-text-surplus: #818594;
+  --cr-bg-canvas: #141414;
+  --cr-bg-primary: #1a1b1e;
+  --cr-message-list-bottom-mask-bg: #141414;
+  --cr-bg-primary-default: #2a2c31;
+  --cr-bg-secondary: #141518;
+  --cr-bg-tertiary: #242424;
+  --cr-bg-neutral-inset: #34373d;
+  --cr-bg-brand-inset: #34373d;
+  --cr-bg-code: #141518;
+  --cr-bg-code-header: #141518;
+  --cr-bg-code-inline: rgba(255, 255, 255, .1);
+  --cr-bg-hover: rgba(255, 255, 255, .06);
+  --cr-bg-emphasis-subtle: rgba(255, 255, 255, .1);
+  --cr-bg-warning-subtle: rgba(255, 174, 110, .12);
+  --cr-bg-active: rgba(255, 255, 255, .1);
+  --cr-bg-contrast: #1a1a1a;
+  --cr-bg-elevated: #242629;
+  --cr-input-shell-border-from: #3a3c42;
+  --cr-input-shell-border-to: #2e3036;
+  --cr-text-placeholder-from: rgba(255, 255, 255, .2);
+  --cr-text-placeholder-to: rgba(255, 255, 255, .4);
+  --cr-border-default: #2a2c31;
+  --cr-border-strong: #34373d;
+  --cr-border-primary: #262626;
+  --cr-border-elevated: #34373d;
+  --cr-border-faint: rgba(255, 255, 255, .1);
+  --cr-bg-input-inset: #2a2c31;
+  --cr-toggle-off-bg: rgba(255, 255, 255, .12);
+  --cr-badge-bg: rgba(255, 255, 255, .08);
+  --cr-badge-text: rgba(255, 255, 255, .5);
+  --cr-icon-primary: rgba(255, 255, 255, .92);
+  --cr-control-selected-bg: #ffffff;
+  --cr-control-selected-fg: #000000;
+  --cr-status-success: #91e8b8;
+  --cr-status-error: #f78d8e;
+  --cr-status-warning: #ffae6e;
+  --cr-status-info: #5fe3c5;
+  --cr-error-color: #d55657;
+  --cr-user-bubble-bg: rgba(255, 255, 255, .1);
+  --cr-im-outgoing-bubble-bg: rgba(255, 255, 255, .1);
+  --cr-scrollbar-thumb: rgba(255, 255, 255, .1);
+  --cr-scrollbar-thumb-hover: rgba(255, 255, 255, .2);
+  --cr-scrollbar-size: 4px;
+  --cr-scrollbar-gap: 4px;
+  --cr-brand-primary: #3dd9b6;
+  --cr-im-pill-button-text: #7cf0d8;
+  --cr-send-button-fill: rgba(255, 255, 255, .92);
+  --cr-send-button-fill-stop: rgba(255, 255, 255, .92);
+  --cr-send-button-fill-disabled: rgba(255, 255, 255, .2);
+  --cr-icon-check-selected: #3dd9b6;
+  --cr-popover-bg: #242629;
+  --cr-popover-border: #34373d;
+  --cr-popover-divider: rgba(255, 255, 255, .06);
+  --cr-shadow-popover: 0 6px 24px 0 rgba(0, 0, 0, .24), 0 4px 6px 0 rgba(0, 0, 0, .24);
+  --cr-shadow-flyout: 0 6px 24px -4px rgba(0, 0, 0, .24), 0 4px 6px -2px rgba(0, 0, 0, .24);
+  --cr-tooltip-bg: rgba(255, 255, 255, .75);
+  --cr-tooltip-text-color: #000000;
+  --cr-item-hover-bg: rgba(255, 255, 255, .08);
+  --cr-item-self-hover-bg: #141414;
+  --cr-item-selected-bg: rgba(255, 255, 255, .05);
+  --cr-badge-enterprise-fg: #d8a85c;
+  --cr-avatar-fallback-bg: #3a3a3a;
+  --cr-avatar-fallback-fg: rgba(255, 255, 255, .45);
+  --cr-avatar-fallback-bg-1: #4f5667;
+  --cr-avatar-fallback-bg-2: #5b526d;
+  --cr-avatar-fallback-bg-3: #6a4f65;
+  --cr-avatar-fallback-bg-4: #6b5b48;
+  --cr-avatar-fallback-bg-5: #4f665c;
+  --cr-avatar-fallback-bg-6: #4b5f73;
+  --cr-avatar-fallback-bg-7: #674f52;
+  --cr-avatar-fallback-bg-8: #4f6667;
+  --cr-chip-hover-bg: rgba(255, 255, 255, .08);
+  --cr-permission-danger: #f78d8e;
+  --cr-accent: #4da3e0;
+  --cr-accent-secondary: #a78bfa;
+  --cr-accent-gold: #d8a85c;
+  --cr-focus-border: #4da3e0;
+  --cr-symbol-color: #75beff;
+  --cr-symbol-background: rgba(81, 154, 186, .15);
+  --cr-symbol-hover-background: rgba(112, 174, 255, .25);
+  --cr-tag-bg: rgba(128, 128, 128, .2);
+  --cr-tag-selected-bg: rgba(100, 150, 255, .3);
+  --cr-tag-selected-text: #ffffff;
+  --cr-tag-skill-bg: rgba(255, 255, 255, .08);
+  --cr-tag-skill-bg-hover: rgba(255, 255, 255, .14);
+  --cr-tag-skill-bg-active: rgba(255, 255, 255, .14);
+  --cr-tag-message-quote-bg: rgba(255, 255, 255, .1);
+  --cr-tag-message-quote-bg-hover: rgba(255, 255, 255, .15);
+  --cr-tag-message-quote-bg-active: rgba(255, 255, 255, .15);
+  --cr-tag-error-bg: rgba(255, 100, 100, .2);
+  --cr-tag-error-fg: #f14c4c;
+  --cr-icon-disabled: rgba(255, 255, 255, .2);
+  --cr-bg-input-slot-gradient: linear-gradient(180deg, #2a2c31 0%, #242629 100%);
+  --cr-notification-warning-bg: rgba(255, 174, 110, .12);
+  --cr-notification-warning-border: rgba(255, 174, 110, .45);
+  --cr-notification-error-bg: rgba(247, 141, 142, .12);
+  --cr-notification-error-border: rgba(247, 141, 142, .45);
+  --cr-notification-info-bg: rgba(95, 227, 197, .12);
+  --cr-notification-info-border: rgba(95, 227, 197, .45);
+  --cr-notification-success-bg: rgba(145, 232, 184, .12);
+  --cr-notification-success-border: rgba(145, 232, 184, .45);
+  --cr-scene-tag-bg: #1a4a3a;
+  --cr-scene-tag-bg-hover: #1f5e49;
+  --cr-scene-tag-bg-active: #255e49;
+  --cr-scene-tag-fg: #d4f5e9;
+  --cr-overlay-scrim: rgba(0, 0, 0, .55);
+  --cr-color-on-accent: #ffffff;
+  --cr-danger-bg: #f78d8e;
+  --cr-danger-bg-hover: #ef6a6b;
+  --cr-danger-bg-disabled: rgba(247, 141, 142, .35);
+  --cr-danger-action-bg: #e85c5c;
+  --cr-danger-action-bg-hover: #ec7474;
+  --cr-drop-zone-overlay-bg: rgba(0, 0, 0, .55);
+  --cr-drop-zone-panel-bg: #242629;
+  --cr-drop-zone-panel-fg: rgba(255, 255, 255, .92);
+  --cr-drop-zone-kbd-bg: rgba(255, 255, 255, .08);
+  --cr-drop-zone-kbd-border: rgba(255, 255, 255, .16);
+  --cr-shadow-floating-control: 0 0 24px 0 rgba(0, 0, 0, .32);
+  --cr-shadow-panel-light: 0 4px 16px 0 rgba(0, 0, 0, .28), 0 1px 4px 0 rgba(0, 0, 0, .16);
+  --cr-shadow-dialog: 0 8px 32px rgba(0, 0, 0, .5);
+  --cr-shadow-modal: 0 8px 48px 0 rgba(0, 0, 0, .4), 0 6px 12px 0 rgba(0, 0, 0, .3);
+  --cr-shadow-switch-thumb: 0 1px 2px rgba(0, 0, 0, .3);
+  --cr-shadow-input-container: 0 16px 32px -8px rgba(0, 0, 0, .28), 0 2px 4px -4px rgba(0, 0, 0, .4);
+  --cr-shadow-input-container-focused: 0 16px 32px -8px rgba(0, 0, 0, .4), 0 2px 4px -4px rgba(0, 0, 0, .5);
+  --cr-code-fg: #c9d1d9;
+  --cr-code-comment: #6a9955;
+  --cr-code-keyword: #ff7b72;
+  --cr-code-entity: #d2a8ff;
+  --cr-code-constant: #79c0ff;
+  --cr-code-string: #a5d6ff;
+  --cr-code-builtin: #ffa657;
+  --cr-code-tag: #7ee787;
+  --color-background-primary: #FFFFFF;
+  --color-background-secondary: #F7F7F7;
+  --color-background-tertiary: #EBEBEB;
+  --color-text-primary: #000000;
+  --color-text-secondary: rgba(0, 0, 0, .7);
+  --color-text-tertiary: rgba(0, 0, 0, .5);
+  --color-border-tertiary: color-mix(in srgb, #000000 8%, transparent);
+  --color-border-secondary: #EBEBEB;
+  --color-border-primary: #E6E6E6;
+}
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--color-background-primary);
+  color: var(--color-text-primary);
+}
+</style>
+</head>
+<body><div id="root"><div id="wb-root" style="width:100%;"></div>
+<template id="wb-template">
+<style>
+  :root{
+    --background:var(--wb-background,Canvas);
+    --foreground:var(--wb-foreground,CanvasText);
+    --card:var(--wb-card,Canvas);
+    --secondary:var(--wb-secondary,Field);
+    --muted:var(--wb-muted,ButtonFace);
+    --muted-foreground:var(--wb-muted-foreground,GrayText);
+    --border:var(--wb-border,ButtonBorder);
+    --accent:var(--wb-accent,Highlight);
+    --accent-foreground:var(--wb-accent-foreground,HighlightText);
+    --status-error:var(--wb-status-error,light-dark(#b91c1c,#fca5a5));
+    --status-success:var(--wb-status-success,light-dark(#15803d,#86efac));
+    --status-warning:var(--wb-status-warning,light-dark(#a16207,#fde68a));
+    --shadow:0 12px 34px color-mix(in srgb,var(--foreground) 9%,transparent);
+    color-scheme:light dark;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--background);color:var(--foreground);font-family:Inter,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;line-height:1.55}
+  button,input,select,textarea{font:inherit}
+  button{cursor:pointer}
+  .shell{max-width:1180px;margin:0 auto;padding:22px 18px 46px}
+  .hero{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:18px}
+  .eyebrow{font-size:12px;letter-spacing:.12em;color:var(--muted-foreground);text-transform:uppercase}
+  h1{font-size:clamp(24px,4vw,34px);line-height:1.2;margin:6px 0 8px}
+  .sub{color:var(--muted-foreground);margin:0;font-size:14px}
+  .hero-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+  .btn{border:1px solid var(--border);background:var(--card);color:var(--foreground);border-radius:12px;padding:9px 13px;font-weight:650;transition:.18s ease;white-space:nowrap}
+  .btn:hover{transform:translateY(-1px);border-color:var(--accent)}
+  .btn.primary{background:var(--accent);color:var(--accent-foreground);border-color:var(--accent)}
+  .btn.small{padding:6px 10px;border-radius:10px;font-size:13px}
+  .btn.ghost{background:transparent}
+  .nav{display:flex;gap:8px;overflow:auto;padding:4px 0 14px;margin-bottom:8px}
+  .nav a{text-decoration:none;color:var(--muted-foreground);font-size:14px;font-weight:650;padding:8px 12px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
+  .nav a:hover{color:var(--foreground);background:var(--muted)}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:8px 0 18px}
+  .stat{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:15px 16px;box-shadow:var(--shadow)}
+  .stat-label{font-size:13px;color:var(--muted-foreground)}
+  .stat-value{font-size:28px;font-weight:800;line-height:1.25;margin-top:3px}
+  .stat.danger .stat-value{color:var(--status-error)}
+  .stat.warning .stat-value{color:var(--status-warning)}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:18px;box-shadow:var(--shadow);margin-bottom:16px}
+  .today{border-top:4px solid var(--status-warning)}
+  .section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+  .section-title{display:flex;align-items:center;gap:9px;min-width:0}
+  .section-title h2{font-size:18px;margin:0}
+  .section-title .icon{font-size:20px}
+  .muted{color:var(--muted-foreground)}
+  .tiny{font-size:12px}
+  .list{display:grid;gap:10px}
+  .item{border:1px solid var(--border);border-radius:14px;padding:13px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--card)}
+  .item.overdue{border-left:4px solid var(--status-error);background:color-mix(in srgb,var(--status-error) 7%,var(--card))}
+  .item.today-item{border-left:4px solid var(--status-warning)}
+  .item.done{opacity:.68}
+  .item-main{min-width:0}
+  .item-title{font-weight:750;margin:0 0 4px;overflow-wrap:anywhere}
+  .item-meta{display:flex;gap:7px 12px;flex-wrap:wrap;color:var(--muted-foreground);font-size:13px}
+  .item-note{margin-top:6px;color:var(--muted-foreground);font-size:13px;overflow-wrap:anywhere}
+  .badge{display:inline-flex;align-items:center;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:700;border:1px solid var(--border);background:var(--muted);color:var(--foreground)}
+  .badge.error{color:var(--status-error);border-color:color-mix(in srgb,var(--status-error) 35%,transparent);background:color-mix(in srgb,var(--status-error) 10%,transparent)}
+  .badge.success{color:var(--status-success);border-color:color-mix(in srgb,var(--status-success) 35%,transparent);background:color-mix(in srgb,var(--status-success) 10%,transparent)}
+  .badge.warning{color:var(--status-warning);border-color:color-mix(in srgb,var(--status-warning) 35%,transparent);background:color-mix(in srgb,var(--status-warning) 10%,transparent)}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:13px}
+  .chip{border:1px solid var(--border);background:transparent;color:var(--muted-foreground);border-radius:999px;padding:6px 11px;font-size:13px;font-weight:650}
+  .chip.active{background:var(--accent);border-color:var(--accent);color:var(--accent-foreground)}
+  .field{display:grid;gap:5px;min-width:0}
+  .field label{font-size:12px;font-weight:700;color:var(--muted-foreground)}
+  input,select,textarea{width:100%;border:1px solid var(--border);border-radius:11px;background:var(--background);color:var(--foreground);padding:9px 10px;outline:none}
+  input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
+  textarea{min-height:72px;resize:vertical}
+  .form-panel{border:1px dashed var(--border);border-radius:14px;padding:14px;margin:0 0 14px;background:color-mix(in srgb,var(--muted) 45%,transparent)}
+  .form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+  .form-grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+  .table-wrap{overflow:auto;border:1px solid var(--border);border-radius:14px}
+  table{width:100%;border-collapse:collapse;min-width:720px}
+  th,td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--border);vertical-align:top;font-size:14px}
+  th{background:var(--muted);color:var(--muted-foreground);font-size:12px;letter-spacing:.03em}
+  tr:last-child td{border-bottom:0}
+  .rooms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+  .room{border:1px solid var(--border);border-radius:14px;padding:14px;background:var(--background)}
+  .room h3{margin:0 0 5px;font-size:16px}
+  .room p{margin:3px 0;color:var(--muted-foreground);font-size:13px}
+  .empty{padding:24px;text-align:center;color:var(--muted-foreground);border:1px dashed var(--border);border-radius:14px}
+  .footer-actions{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px}
+  .toast{margin-top:14px;border:1px solid var(--border);border-radius:12px;padding:10px 13px;background:var(--secondary);font-size:14px;display:none}
+  .toast.show{display:block}
+  [hidden]{display:none!important}
+  @media(max-width:820px){
+    .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .rooms{grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
+  @media(max-width:560px){
+    .shell{padding:16px 12px 36px}
+    .hero{flex-direction:column}
+    .hero-actions{justify-content:flex-start;width:100%}
+    .stats{gap:8px}
+    .stat{padding:12px 10px;border-radius:13px}
+    .stat-value{font-size:23px}
+    .card{padding:14px;border-radius:15px}
+    .item{grid-template-columns:1fr;align-items:start}
+    .item .btn{width:100%}
+    .form-grid,.form-grid.two,.rooms{grid-template-columns:1fr}
+    .section-head{align-items:flex-start;flex-direction:column}
+  }
+</style>
+<div class="shell">
+  <header class="hero">
+    <div>
+      <div class="eyebrow">Teacher Workbench</div>
+      <h1>个人教学工作台</h1>
+      <p class="sub" id="todayLabel"></p>
+    </div>
+    <div class="hero-actions">
+      <button class="btn" data-action="download-app">⬇️ 下载工作台</button>
+      <button class="btn ghost" data-action="export-data">导出数据</button>
+    </div>
+  </header>
+
+  <nav class="nav" aria-labe</div></body>
+</html>
